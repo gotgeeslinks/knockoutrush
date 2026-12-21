@@ -390,7 +390,7 @@ function newCareer(name,pos,nick,gymIdx){
  const b=(k,n)=>attrs[k]=clamp(attrs[k]+n,30,70);
  if(lk.build==='lean'){b('spd',3);b('ftw',2);b('pow',-3);}else if(lk.build==='power'){b('pow',4);b('chn',2);b('spd',-3);}
  if(lk.height==='short')b('ftw',2);else if(lk.height==='tall')b('def',2);
- career={v:1,look:lk,name,nick,pos,age:16,stage:'AM',year:1,team:Object.assign({},gym),attrs,sp:3,
+ career={v:1,_ovrFix1:1,look:lk,name,nick,pos,age:16,stage:'AM',year:1,team:Object.assign({},gym),attrs,sp:3,
   season:blankStats(),careerStats:{AM:blankStats(),EL:blankStats(),PRO:blankStats()},
   history:[],awards:[],titles:[],schedule:[],week:0,inPost:false,postRound:0,postList:[],postOpps:[],record:{w:0,l:0},
   money:0,salary:0,contractYears:0,draft:null,lastGame:null,seasonChamp:null,role:0,trust:0,roleStage:'AM'};
@@ -435,6 +435,15 @@ function nextLabel(){return career.inPost?career.postList[career.postRound]:`Fig
 const SCREENS=['login','title','create','hub','train','statsS','settingsS','info'];
 function showScreen(id){SCREENS.forEach(s=>$(s).classList.toggle('show',s===id));if(id)$(id).scrollTop=0;}
 function goHub(){try{window.top.location.href=HUB_URL;}catch(e){location.href=HUB_URL;}}
+function fixOvr(c){
+ // college/elite and pro players never sit below 60 OVR; anyone who had been dropped lower gets a one-time 25 skill points
+ if(!c||c.retired||!c.attrs||!(c.stage==='COL'||c.stage==='EL'||c.stage==='PRO'))return false;
+ let ch=false;
+ if(ovr(c)<60){setOvrTo(c,60);ch=true;}
+ if(!c._ovrFix1){c._ovrFix1=1;c.sp=(c.sp||0)+25;ch=true;}
+ return ch;
+}
+function fixAllSlots(){let any=false;const keepC=career,keepA=activePos;for(const k in slots){if(slots[k]&&fixOvr(slots[k])){any=true;career=slots[k];save();}}if(any){career=keepC;activePos=keepA;}}
 function toSlots(c){const o={LW:null,MW:null,HW:null};if(!c)return o;if(c.slots){for(const k in o)o[k]=c.slots[k]||null;}return o;}
 function showTitle(){if(!user)return showLogin();inGame=false;$('hud').classList.remove('show');career=null;activePos=null;
  $('slots').innerHTML=['LW','MW','HW'].map(k=>{const c=slots[k];
@@ -473,11 +482,11 @@ $('lform').addEventListener('submit',async e=>{
  lmsg("Can't connect right now. Check your internet and try again.");
 });
 function signedIn(c,msg,pushIt){
- lsSet('kr_last',user);slots=toSlots(c);career=null;activePos=null;$('lp').value='';lmsg('');
+ lsSet('kr_last',user);slots=toSlots(c);fixAllSlots();career=null;activePos=null;$('lp').value='';lmsg('');
  lsSet(userKey(),{career:{v:1,slots},settings});if(pushIt)pushNow();
  toast(msg);showTitle();
 }
-function continueCareer(k){if(slots[k]&&slots[k].retired)return showLegacy(k);career=slots[k];activePos=k;if(!career)return;setRingColors(career.team.color,career.team.short.toUpperCase());showHub();}
+function continueCareer(k){if(slots[k]&&slots[k].retired)return showLegacy(k);career=slots[k];if(fixOvr(career))save();activePos=k;if(!career)return;setRingColors(career.team.color,career.team.short.toUpperCase());showHub();}
 let cr={pos:'MW',gym:0};
 let pvCanvas=null,pv=null;
 function crSet(k,v){if($('cName')){cr.name=$('cName').value;cr.nick=$('cNick').value;}if(k.startsWith('look.')){cr.look[k.slice(5)]=v;}else cr[k]=v;const sc=$('create').scrollTop;showCreate();$('create').scrollTop=sc;}
@@ -810,7 +819,7 @@ function showRecruiting(){
 }
 function commitCollege(name){
  const o=PROGRAMS.find(c=>c.name===name),c=career;
- const amOvr=ovr(c),newOvr=Math.max(10,amOvr-15);c.stage='EL';c.year=1;c.team=Object.assign({},o);setOvrTo(c,newOvr);newSeason();save();
+ const amOvr=ovr(c),newOvr=Math.max(60,amOvr-15);c.stage='EL';c.year=1;c.team=Object.assign({},o);setOvrTo(c,newOvr);newSeason();save();
  setRingColors(o.color,o.short.toUpperCase());
  showInfo(`<h2>YOU MADE THE TEAM!</h2><div class="card" style="text-align:center"><div class="big" style="font-size:30px;color:${o.alt}">${o.name}</div><div class="stars" style="margin-top:6px">${stars(o.tier)}</div><div class="mt" style="margin-top:8px">Fight well enough and you can turn pro after your 3rd elite season.</div></div><div class="card" style="text-align:center"><div class="mt">New level, new reality. Everyone here was a champion back home, and they hit a lot harder.</div><div class="big" style="font-size:30px;margin:6px 0"><span style="opacity:.5">${amOvr}</span> → <span class="loss">${newOvr} OVR</span> <span class="mt">(−15)</span></div><div class="mt">Train hard and build your hype.</div></div><button class="btn green" onclick="showHub()">Continue</button>`);
 }
@@ -831,7 +840,7 @@ function showDraft(){
  let i=0;const step=()=>{const b=$('draftBox');if(!b)return;b.innerHTML+=`<div style="font-size:${i===2?24:17}px;font-weight:900;margin-top:10px;${i===2?'color:#ffd166':''}">${escH(lines[i])}</div>`;i++;if(i<lines.length)setTimeout(step,1300);else{sfx.cheer();$('draftBtn').innerHTML=`<div class="card" style="text-align:center"><div class="mt">Pro contract</div><div class="big gold" style="font-size:30px">$${sal.toFixed(1)}M / yr</div></div><div class="card" style="text-align:center"><div class="mt">Welcome to the pros. No headgear. Smaller gloves. Grown men who do this for a living.</div><div class="mt" style="margin-top:6px">You start on the undercard. Build hype to reach the main event.</div></div><div class="card" style="text-align:center"><div class="mt">Pro-level reality check.</div><div class="big" style="font-size:30px;margin:6px 0"><span style="opacity:.5">${c._colOvr}</span> → <span class="loss">${c._proOvr} OVR</span> <span class="mt">(−15)</span></div><div class="mt">Climb back up, one fight at a time.</div></div><button class="btn green" onclick="showHub()">Start Pro Career</button>`;}};
  setTimeout(step,900);
  c.draft=r?`Signed by ${team.name} as a ${DTIER[r].toLowerCase()}`:`Unsigned prospect, given a shot by ${team.name}`;
- c._colOvr=ovr(c);c._proOvr=Math.max(10,c._colOvr-15);c.stage='PRO';c.year=1;c.team=Object.assign({},team);c.salary=sal;c.contractYears=4;setOvrTo(c,c._proOvr);newSeason();save();
+ c._colOvr=ovr(c);c._proOvr=Math.max(60,c._colOvr-30);c.stage='PRO';c.year=1;c.team=Object.assign({},team);c.salary=sal;c.contractYears=4;setOvrTo(c,c._proOvr);newSeason();save();
  setRingColors(team.color,team.short.toUpperCase());
 }
 function confirmRetire(){askConfirm('Retire from boxing? This ends your career.','Retire',retire);}
